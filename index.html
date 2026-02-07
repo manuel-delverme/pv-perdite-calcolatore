@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Calcolatore Perdite FV</title>
+    <meta name="description" content="Calcolatore perdite FV: stima la perdita di energia e ricavi del tuo impianto fotovoltaico causata da polvere e licheni.">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <style>
+        .thumb-radio img { width: 100%; height: auto; border-radius: .4rem; }
+        .thumb-radio input { display: none; }
+        .thumb-radio label { display: block; border: 2px solid transparent; border-radius: .4rem; cursor: pointer; }
+        .thumb-radio input:checked + label { border-color: #000; }
+        #loadingBar { opacity: 0; transition: opacity .3s ease; top: 8px; }
+        #loadingBar.show { opacity: 1; }
+        .loader {
+            width: 48px; height: 48px; border-radius: 50%; display: inline-block; position: relative;
+            background: linear-gradient(0deg, rgba(246,244,244,0.2) 33%, #000 100%);
+            box-sizing: border-box; animation: rotation 1s linear infinite;
+        }
+        .loader::after {
+            content: ''; box-sizing: border-box; position: absolute;
+            left: 50%; top: 50%; transform: translate(-50%, -50%);
+            width: 44px; height: 44px; border-radius: 50%; background: #fff;
+        }
+        @keyframes rotation { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+    </style>
+</head>
+<body>
+<div class="container-fluid py-5">
+    <h1 class="mb-4">Calcolatore Perdite FV</h1>
+
+    <div class="row g-4">
+        <div class="col-lg-6">
+            <p>
+                Inserisci la potenza, l'autoconsumo, i prezzi e la resa specifica, poi scegli un'immagine di polvere e una di licheni &ndash;
+                il calcolatore simula le condizioni e mostra subito la perdita stimata di energia e denaro all'anno.
+                <br><small>* Tutti i dati senza garanzia.</small>
+            </p>
+
+            <form id="calcForm" class="row g-3">
+                <div class="col-6">
+                    <label class="form-label">Potenza impianto (kWp)</label>
+                    <input type="number" step="1" class="form-control" name="peakPowerKw" value="10">
+                </div>
+                <div class="col-6">
+                    <label class="form-label">Tariffa immissione (€/kWh)</label>
+                    <input type="number" step="0.01" class="form-control" name="feedInTariff" value="0.04">
+                </div>
+                <div class="col-6">
+                    <label class="form-label">Autoconsumo (%)</label>
+                    <input type="number" step="1" class="form-control" name="selfConsumption" value="50">
+                </div>
+                <div class="col-6">
+                    <label class="form-label">Prezzo energia (€/kWh)</label>
+                    <input type="number" step="0.01" class="form-control" name="electricityPrice" value="0.25">
+                </div>
+                <div class="col-12">
+                    <label class="form-label">Posizione tetto / resa specifica</label>
+                    <select class="form-select" name="specificYield">
+                        <option value="1000">Nord Italia &ndash; Tetto &asymp; 1 000</option>
+                        <option value="1100">Centro Italia &ndash; Tetto &asymp; 1 100</option>
+                        <option value="1200" selected>Tetto ben orientato &ndash; 1 200</option>
+                        <option value="1400">Sud Italia / Isole &ndash; 1 400</option>
+                        <option value="1500">Area mediterranea &ndash; 1 500</option>
+                        <option value="2000">Regione desertica &ndash; 2 000</option>
+                    </select>
+                </div>
+                <input type="hidden" name="soiling" id="soilingInput" value="5">
+                <input type="hidden" name="lichenLoss" id="lichenInput" value="0">
+            </form>
+
+            <br>
+
+            <div>
+                <h1>Perdita</h1>
+                <div>
+                    <span style="font-size:18px;">Per inquinamento all'anno ca.:</span>
+                    <h1>
+                        <span style="font-weight:900" id="monetaryLoss">&mdash;</span> *
+                        <span id="loadingBar" class="loader"></span>
+                    </h1>
+                </div>
+                <div style="font-size:12px;"><span id="energyLoss">&mdash;</span> kWh *</div>
+            </div>
+        </div>
+
+        <div class="col-lg-6">
+            <h4>Scegli il livello di sporco generale</h4>
+            <div class="row g-2" id="dustGrid"></div>
+            <hr>
+            <h4>Opzionale: scegli licheni</h4>
+            <div class="row g-2" id="lichenGrid"></div>
+        </div>
+    </div>
+</div>
+
+<script>
+    const dustLevels = [5, 10, 20, 30, 40, 50, 60, 70];
+    const lichenLevels = [0, 5, 10, 20, 30, 40, 50, 60];
+
+    function buildGrid(kind, levels) {
+        const grid = document.getElementById(kind + 'Grid');
+        levels.forEach((lvl, i) => {
+            const id = kind + i;
+            let imgSrc, label;
+            if (kind === 'dust') {
+                imgSrc = 'assets/img/dust_' + lvl + '.png';
+                label = 'Polvere ' + lvl + ' %';
+            } else {
+                imgSrc = lvl === 0 ? 'assets/img/clean.png' : 'assets/img/lichen_' + lvl + '.png';
+                label = lvl === 0 ? 'Nessun lichene' : 'Licheni ' + lvl + ' %';
+            }
+            const col = document.createElement('div');
+            col.className = 'col-3 thumb-radio';
+            col.innerHTML =
+                '<input type="radio" id="' + id + '" name="' + kind + '"' + (i === 0 ? ' checked' : '') + '>' +
+                '<label for="' + id + '">' +
+                '<img src="' + imgSrc + '" alt="' + label + '">' +
+                '<div class="small text-center">' + label + '</div>' +
+                '</label>';
+            grid.appendChild(col);
+        });
+        grid.addEventListener('change', function() { updateHidden(); calc(); });
+    }
+
+    function getSelected(kind) {
+        var radios = document.getElementsByName(kind);
+        for (var i = 0; i < radios.length; i++) {
+            if (radios[i].checked) {
+                var img = radios[i].nextElementSibling.querySelector('img');
+                var m = img.src.match(/_(\d+)\.png/);
+                return m ? parseInt(m[1]) : 0;
+            }
+        }
+        return 0;
+    }
+
+    function updateHidden() {
+        document.getElementById('soilingInput').value = getSelected('dust');
+        document.getElementById('lichenInput').value = getSelected('lichen');
+    }
+
+    function calc() {
+        var form = document.getElementById('calcForm');
+        var peakPowerKw = parseFloat(form.peakPowerKw.value) || 0;
+        var feedInTariff = parseFloat(form.feedInTariff.value) || 0;
+        var selfConsumption = parseFloat(form.selfConsumption.value) || 0;
+        var electricityPrice = parseFloat(form.electricityPrice.value) || 0;
+        var specificYield = parseFloat(form.specificYield.value) || 0;
+        var soiling = parseFloat(form.soiling.value) || 0;
+        var lichenLoss = parseFloat(form.lichenLoss.value) || 0;
+
+        var totalLoss = Math.min(soiling + lichenLoss * 1.2, 100);
+        var energyLoss = peakPowerKw * specificYield * totalLoss / 100;
+        var monetaryLoss = energyLoss * (selfConsumption / 100 * electricityPrice + (1 - selfConsumption / 100) * feedInTariff);
+
+        document.getElementById('energyLoss').textContent =
+            energyLoss.toLocaleString('it-IT', { maximumFractionDigits: 0 });
+        document.getElementById('monetaryLoss').textContent =
+            monetaryLoss.toLocaleString('it-IT', { style: 'currency', currency: 'EUR' });
+    }
+
+    var debounceId;
+    document.getElementById('calcForm').addEventListener('input', function() {
+        clearTimeout(debounceId);
+        debounceId = setTimeout(calc, 200);
+    });
+
+    buildGrid('dust', dustLevels);
+    buildGrid('lichen', lichenLevels);
+    updateHidden();
+    calc();
+</script>
+</body>
+</html>
